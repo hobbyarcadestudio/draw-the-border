@@ -12,9 +12,9 @@ function fit(){const c=cur&&cur.c;if(!c)return;const top=74*u,bot=116*u,side=26*
 const toMap=p=>[(p.x-map.x)/map.s,(p.y-map.y)/map.s];
 
 /* ---------- save ---------- */
-const save={v:1,best:0,bestPct:0,runs:0,dDay:-99,dPct:0,dStreak:0,sound:true,seen:false};
+const save={v:2,best:0,bestPct:0,runs:0,dDay:-99,dPct:0,dStreak:0,sound:true,seen:false};
 function readSave(str){let d;try{d=JSON.parse(str||'null')}catch(e){}if(!d||typeof d!=='object')return;
-  for(const k of['best','bestPct','runs','dDay','dPct','dStreak'])if(Number.isFinite(d[k]))save[k]=Math.floor(d[k]);save.sound=d.sound!==false;save.seen=!!d.seen}
+  for(const k of['best','bestPct','runs','dDay','dPct','dStreak'])if(Number.isFinite(d[k]))save[k]=Math.floor(d[k]);if(d.v!==2)save.best=0;save.sound=d.sound!==false;save.seen=!!d.seen}
 const store=()=>P.save(JSON.stringify(save));
 const today=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
 
@@ -37,32 +37,36 @@ const SFX={click:()=>tone(620,.08,.2),look:()=>{tone(523,.12,.15);tone(784,.2,.1
 /* ---------- state ---------- */
 let scr='title',cur=null,run=null,stT=0,T=0,phase='',line=[],drawing=false,res=null,hits=[],press=null,ptrId=null,busy=false,parts=[],shake=0,note='',noteT=0,overs=0,lastTick=0,newBest=false;
 function setPhase(p){phase=p;stT=0}
-function shuffled(rand,avoid){const a=MAPS.map((m,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}if(a[0]===avoid)a.push(a.shift());return a}
-function newRun(){run={n:0,ok:0,score:0,hearts:3,streak:0,peeks:1,bag:[],last:-1,continued:false,daily:false};newBest=false;scr='play';round()}
+function shuffled(rand,avoid){const a=MAPS.map((m,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}/* first 5 rounds: famous countries; the rest in any order, no repeats until all are used */
+  const five=a.filter(i=>i<FAMOUS&&i!==avoid).slice(0,5);return[...five,...a.filter(i=>!five.includes(i))]}
+const dailyOrder=(()=>{const r=C.rng(77),a=MAPS.map((m,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a})();
+function newRun(){run={n:0,ok:0,sum:0,won:false,score:0,hearts:3,streak:0,peeks:1,bag:[],last:-1,continued:false,daily:false};newBest=false;scr='play';round()}
 function newDaily(){run={n:0,score:0,hearts:1,streak:0,peeks:0,daily:true};scr='play';round()}
 /* A new player's first round is always the heel of Italy: easy to see and fun to draw. */
 function heel(r,f){let k=0;r.p.forEach((q,i)=>{if(q[0]>r.p[k][0])k=i});const a=(r.cum[k]-f*r.len/2+r.len)%r.len;return{s0:a,s1:a+f*r.len,truth:C.slice(r,a,a+f*r.len),known:C.slice(r,(a+f*r.len)%r.len,(a+f*r.len)%r.len+(1-f)*r.len)}}
 function round(){let i,lv,rand;
-  if(run.daily){const d=today();rand=C.rng(d*7919);i=d%MAPS.length;lv={f:.36,peek:1.2,target:0}}
-  else{rand=Math.random;lv=C.level(run.n);if(!save.seen&&run.n===0)i=0;else{if(!run.bag.length)run.bag=shuffled(rand,run.last);i=run.bag.shift()}run.last=i}
+  if(run.daily){const d=today();rand=C.rng(d*7919);i=dailyOrder[d%MAPS.length];lv={f:.36,peek:C.LOOK,target:0}}
+  else{rand=Math.random;lv=C.level(run.n);if(!save.seen&&run.n===0){i=0;run.bag=shuffled(rand,0).filter(k=>k)}else{if(!run.bag.length)run.bag=shuffled(rand,run.last);i=run.bag.shift()}run.last=i}
   const c=MAPS[i];cur={c,lv,...(save.seen||run.daily?C.gap(c.ring,lv.f,rand):heel(c.ring,lv.f))};line=[];drawing=false;res=null;parts=[];fit();setPhase('look');SFX.look()}
-function peek(){if(phase!=='draw'||!run.peeks||drawing)return;run.peeks--;setPhase('look');cur.lv={...cur.lv,peek:.9};SFX.look()}
+function peek(){if(phase!=='draw'||!run.peeks||drawing)return;run.peeks--;setPhase('look');cur.lv={...cur.lv,peek:C.LOOK};SFX.look()}
 const PRAISE=[[95,'PERFECT!'],[88,'AMAZING!'],[78,'GREAT!'],[65,'NICE!'],[50,'NOT BAD'],[0,'OOPS!']];
 function finish(){drawing=false;penSound(0);const a=cur.truth[0],b=cur.truth[cur.truth.length-1],d=(p,q)=>Math.hypot(p[0]-q[0],p[1]-q[1]);
   let L=line.slice();if(d(L[0],a)>d(L[0],b))L.reverse();L=[a,...L,b];line=L;const pct=C.score(L,cur.truth),ok=pct>=cur.lv.target;
   res={pct,ok,shown:0,done:false,t120:C.resample(cur.truth,160),pts:0,mult:1};
   if(run.daily){const t=today();if(save.dDay!==t){save.dStreak=save.dDay===t-1?save.dStreak+1:1;save.dDay=t;save.dPct=pct}}
-  else{if(pct>=80)run.streak++;else run.streak=0;res.mult=1+Math.min(4,Math.floor(run.streak/2))*.5;res.pts=ok?Math.round(pct*res.mult):0;run.score+=res.pts;if(ok)run.ok++;else run.hearts--}
+  else{if(pct>=80)run.streak++;else run.streak=0;res.mult=1+Math.min(4,Math.floor(run.streak/2))*.5;run.sum+=pct;res.pts=ok?Math.round(pct*res.mult):0;run.score+=res.pts;if(ok)run.ok++;else run.hearts--}
   save.bestPct=Math.max(save.bestPct,pct);save.seen=true;
   if(!run.daily&&run.score>save.best){save.best=run.score;newBest=run.n>0||save.runs>0}
   store();setPhase('reveal')}
 function settled(){res.done=true;res.shown=res.pct;const p=res.pct;if(!run.daily&&!res.ok){SFX.miss();shake=1}else if(p>=78){SFX.great();burst(p>=88?46:24)}else SFX.good()}
 function burst(n){const e=at120(.5);for(let i=0;i<n;i++){const a=Math.random()*TAU,v=(60+Math.random()*220)*u;parts.push({x:map.x+e[0]*map.s,y:map.y+e[1]*map.s,vx:Math.cos(a)*v,vy:Math.sin(a)*v-80*u,l:.8+Math.random()*.5,c:[GOLD,GREEN,WHITE,cur.c.c][i%4],r:(2+Math.random()*3)*u})}}
 const at120=t=>res.t120[Math.round(clamp(t,0,1)*159)];
-function go(){if(busy||phase!=='reveal'||!res.done)return;SFX.click();if(run.daily){scr='title';return}if(run.hearts<=0){over();return}run.n++;round()}
+function go(){if(busy||phase!=='reveal'||!res.done)return;SFX.click();if(run.daily){scr='title';return}if(run.hearts<=0){over();return}if(run.n>=C.ROUNDS-1){win();return}run.n++;round()}
+function win(){run.won=true;run.score+=run.hearts*100;if(run.score>save.best){newBest=save.best>0;save.best=run.score}scr='over';stT=0;save.runs++;store();P.score(save.best);SFX.great();SFX.look();
+  for(let i=0;i<90;i++)parts.push({x:Math.random()*W,y:-Math.random()*H*.5,vx:(Math.random()-.5)*60*u,vy:(60+Math.random()*120)*u,l:1.6+Math.random()*1.4,c:[GOLD,GREEN,WHITE,RED][i%4],r:(2.5+Math.random()*3)*u})}
 function over(){scr='over';stT=0;save.runs++;store();P.score(save.best);SFX.over()}
 async function again(){if(busy)return;if(P.hasAds&&++overs%2===0){busy=true;await P.interstitial();busy=false}newRun()}
-async function carryOn(){if(busy)return;busy=true;const ok=await P.rewarded('extra-heart');busy=false;if(ok){run.continued=true;run.hearts=1;run.n++;scr='play';round()}}
+async function carryOn(){if(busy)return;busy=true;const ok=await P.rewarded('extra-heart');busy=false;if(ok){run.continued=true;run.hearts=1;if(run.n>=C.ROUNDS-1){win();return}run.n++;scr='play';round()}}
 
 /* ---------- drawing helpers ---------- */
 const font=(s,w=700)=>g.font=`${w} ${s*u}px DrawUbuntu,sans-serif`;
@@ -90,7 +94,7 @@ function play(){const c=cur.c,A=cur.truth[0],B=cur.truth[cur.truth.length-1];ext
   hud()}
 function hud(){const c=cur.c,m=W/2,top=26*u;
   btn(10*u,10*u,40*u,34*u,'✕',()=>{SFX.click();penSound(0);scr='title'},{size:16,bg:'rgba(255,255,255,.12)'});
-  text(c.n.toUpperCase(),m,top,25,WHITE,'center',W-190*u);text(run.daily?'DAILY COUNTRY':'ROUND '+(run.n+1),m,top+22*u,12,PALE);
+  text(c.n.toUpperCase(),m,top,25,WHITE,'center',W-190*u);text(run.daily?'DAILY COUNTRY':'COUNTRY '+(run.n+1)+' OF '+C.ROUNDS,m,top+22*u,12,PALE);
   if(!run.daily){for(let i=0;i<3;i++)heart(W-(18+i*21)*u,20*u,8*u,i<run.hearts);text(run.score,W-10*u,43*u,17,GOLD,'right')}
   const y=H-52*u;
   if(phase==='look'){text('REMEMBER THE GOLD LINE!',m,y-16*u,21,GOLD,'center',W-30*u);const w=Math.min(260*u,W-60*u),k=1-clamp(stT/cur.lv.peek,0,1);g.fillStyle='rgba(255,255,255,.15)';rr(m-w/2,y+8*u,w,8*u,4*u);g.fill();if(k>.04){g.fillStyle=GOLD;rr(m-w/2,y+8*u,w*k,8*u,4*u);g.fill()}}
@@ -99,7 +103,7 @@ function hud(){const c=cur.c,m=W/2,top=26*u;
   else{const p=Math.round(res.shown),col=res.done?(run.daily||res.ok?p>=78?GREEN:GOLD:RED):WHITE,pop=res.done?1+.35*Math.max(0,1-(stT-1.5)*5):1;
     text(p+'%',m,y-32*u,44*pop,INK);text(p+'%',m,y-34*u,44*pop,col);
     if(res.done){const pr=PRAISE.find(q=>p>=q[0])[1];let s=run.daily?pr+'  COME BACK TOMORROW':!res.ok?'NEEDED '+cur.lv.target+'%  -1 HEART':pr+'  +'+res.pts+(res.mult>1?'  (STREAK x'+res.mult+')':'');text(s,m,y+0*u,15,run.daily||res.ok?WHITE:RED,'center',W-20*u);
-      btn(m-70*u,y+13*u,140*u,34*u,run.daily?'DONE':run.hearts<=0?'SEE RESULT':'NEXT',go,{bg:'#1fa35c'})}}}
+      btn(m-70*u,y+13*u,140*u,34*u,run.daily?'DONE':run.hearts<=0?'SEE RESULT':run.n>=C.ROUNDS-1?'FINISH':'NEXT',go,{bg:'#1fa35c'})}}}
 function title(){const m=W/2,i=Math.floor(T/3)%MAPS.length,c=MAPS[i],t=T%3,wide=W>H*1.25,s=Math.min(wide?W*.34:W*.62,H*(wide?.62:.36))/1000;
   map={s,x:(wide?W*.27:m)-c.w*s/2,y:(wide?H*.52:H*.35)-c.h*s/2};const r=c.ring,k=clamp(t/1.6,0,1);if(t>1.6)fillCountry(c,.75*clamp((t-1.6)/.3,0,1)*clamp((3-t)/.25,0,1));g.globalAlpha=clamp((3-t)/.25,0,1);stroke(C.slice(r,0,Math.max(1,r.len*k*.999)),GOLD,4);g.globalAlpha=1;
   const x=wide?W*.72:m,y0=wide?H*.5-120*u:H*.58;text('DRAW THE',x,wide?y0-8*u:H*.075,24,PALE);text('BORDER',x,wide?y0+28*u:H*.075+36*u,46,GOLD);
@@ -107,8 +111,8 @@ function title(){const m=W/2,i=Math.floor(T/3)%MAPS.length,c=MAPS[i],t=T%3,wide=
   btn(x-bw/2,y+66*u,bw,44*u,dn?'TODAY: '+save.dPct+'%  DONE':'DAILY COUNTRY',()=>{if(dn)return;SFX.click();newDaily()},{off:dn,bg:dn?'rgba(255,255,255,.1)':BTN,size:17});
   const line2=[save.best?'BEST '+save.best:'',save.dStreak>1&&save.dDay>=today()-1?save.dStreak+' DAY STREAK':''].filter(Boolean).join('   ');if(line2)text(line2,x,y+130*u,15,GOLD);
   btn(x-55*u,y+148*u,110*u,30*u,save.sound?'SOUND ON':'SOUND OFF',()=>{save.sound=!save.sound;applyAudio();store();SFX.click()},{size:13,bg:'rgba(255,255,255,.1)',col:PALE})}
-function overScreen(){const m=W/2,y=H/2-150*u;text('GAME OVER',m,y,24,PALE);text(run.score,m,y+58*u,68*clamp(stT*3,.2,1),GOLD);text(newBest?'NEW BEST!':'BEST '+save.best,m,y+108*u,18,newBest&&T%.6<.4?GREEN:WHITE);text(run.ok+(run.ok===1?' BORDER':' BORDERS')+' SAVED',m,y+134*u,14,PALE);
-  const bw=230*u;let yy=y+164*u;if(P.hasAds&&!run.continued){btn(m-bw/2,yy,bw,42*u,'WATCH AD: 1 MORE HEART',carryOn,{size:15});yy+=54*u}btn(m-bw/2,yy,bw,54*u,'PLAY AGAIN',()=>{SFX.click();again()},{bg:'#1fa35c',size:24});btn(m-55*u,yy+68*u,110*u,32*u,'HOME',()=>{SFX.click();scr='title'},{size:14,bg:'rgba(255,255,255,.12)'})}
+function overScreen(){const m=W/2,y=H/2-150*u;text(run.won?'YOU FINISHED!':'GAME OVER',m,y,run.won?30:24,run.won?GREEN:PALE);text(run.score,m,y+58*u,68*clamp(stT*3,.2,1),GOLD);text(newBest?'NEW BEST!':'BEST '+save.best,m,y+108*u,18,newBest&&T%.6<.4?GREEN:WHITE);text(run.won?'AVERAGE '+Math.round(run.sum/C.ROUNDS)+'%   HEART BONUS +'+run.hearts*100:run.ok+' OF '+C.ROUNDS+' COUNTRIES DONE',m,y+134*u,14,PALE,'center',W-20*u);
+  const bw=230*u;let yy=y+164*u;if(P.hasAds&&!run.continued&&!run.won){btn(m-bw/2,yy,bw,42*u,'WATCH AD: 1 MORE HEART',carryOn,{size:15});yy+=54*u}btn(m-bw/2,yy,bw,54*u,'PLAY AGAIN',()=>{SFX.click();again()},{bg:'#1fa35c',size:24});btn(m-55*u,yy+68*u,110*u,32*u,'HOME',()=>{SFX.click();scr='title'},{size:14,bg:'rgba(255,255,255,.12)'})}
 let ready=false;
 function draw(){g.setTransform(D,0,0,D,0,0);hits=[];if(shake>0)g.translate(Math.sin(T*70)*7*u*shake,0);sea();if(!ready)return;
   if(scr==='title')title();else{fit();if(scr==='play')play();else overScreen()}
@@ -147,6 +151,6 @@ function resume(){if(!paused)return;paused=false;last=0;if(AC)AC.resume().catch(
 new ResizeObserver(()=>{resize();if(!paused)draw()}).observe(cv);
 (async function(){resize();P.onPause(pause);P.onResume(resume);platformAudio=P.audioOn();P.onAudio(v=>{platformAudio=v;applyAudio()});draw();P.firstFrame();raf=requestAnimationFrame(frame);
   const f=document.fonts?document.fonts.load('700 20px DrawUbuntu').catch(()=>{}):0;readSave(await P.load());await f;ready=true;if(!save.seen)newRun();if(!paused)draw();P.ready()})(); // new players start drawing straight away
-if(/[?&]debug/.test(location.search)&&(P.name==='web'||window.FAKE))window.DB={save,update,draw,get s(){return{scr,phase,W,H,n:run&&run.n,hearts:run&&run.hearts,score:run&&run.score,country:cur&&cur.c.n,target:cur&&cur.lv.target,pct:res&&res.pct,done:res&&res.done,streak:run&&run.streak,line:line.length,daily:run&&run.daily}},
+if(/[?&]debug/.test(location.search)&&(P.name==='web'||window.FAKE))window.DB={save,update,draw,get s(){return{scr,phase,W,H,n:run&&run.n,hearts:run&&run.hearts,score:run&&run.score,country:cur&&cur.c.n,target:cur&&cur.lv.target,pct:res&&res.pct,done:res&&res.done,streak:run&&run.streak,won:run&&run.won,look:cur&&cur.lv.peek,line:line.length,daily:run&&run.daily}},
   truth(n=40){return C.resample(cur.truth,n).map(q=>[map.x+q[0]*map.s,map.y+q[1]*map.s])},hits:()=>hits,show(x){scr=x}};
 })();

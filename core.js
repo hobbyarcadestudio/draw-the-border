@@ -17,5 +17,7 @@ function score(drawn,truth){if(drawn.length<2)return 0;const scale=clamp(chord(t
 /* Pick a missing part covering share f of the outline: ends well apart, and not just a straight line. */
 function gap(r,f,rand){let best=null,bq=-1;for(let k=0;k<14;k++){const s0=rand()*r.len,s1=s0+f*r.len,t=slice(r,s0,s1),a=t[0],b=t[t.length-1],d=hyp(a[0]-b[0],a[1]-b[1]),q=Math.min(d/170,1)*Math.min(chord(t)/60,1);if(q>bq){bq=q;best={s0,s1,truth:t}}if(q>=1)break}{const k=best.s1%r.len;best.known=slice(r,k,k+(1-f)*r.len)}return best}
 /* Difficulty of round n (0 = first). */
-const level=n=>({f:Math.min(.15+.022*n,.5),peek:Math.max(.55,1.7-.1*n),target:Math.min(80,50+3*n)});
-return{pts,rng,ring,slice,resample,score,gap,level,clamp}})();
+const ROUNDS=10; // one game
+const LOOK=3; // seconds the full border is shown
+const level=n=>({f:Math.min(.15+.022*n,.5),peek:LOOK,target:Math.min(80,50+3*n)});
+return{pts,rng,ring,slice,resample,score,gap,level,LOOK,ROUNDS,clamp}})();
