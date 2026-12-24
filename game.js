@@ -12,9 +12,9 @@ function fit(){const c=cur&&cur.c;if(!c)return;const top=74*u,bot=116*u,side=26*
 const toMap=p=>[(p.x-map.x)/map.s,(p.y-map.y)/map.s];
 
 /* ---------- save ---------- */
-const save={v:2,best:0,bestPct:0,runs:0,dDay:-99,dPct:0,dStreak:0,sound:true,seen:false};
+const save={v:2,best:0,bestPct:0,runs:0,dDay:-99,dPct:0,dStreak:0,sound:true,seen:false,done:[]};
 function readSave(str){let d;try{d=JSON.parse(str||'null')}catch(e){}if(!d||typeof d!=='object')return;
-  for(const k of['best','bestPct','runs','dDay','dPct','dStreak'])if(Number.isFinite(d[k]))save[k]=Math.floor(d[k]);if(d.v!==2)save.best=0;save.sound=d.sound!==false;save.seen=!!d.seen}
+  for(const k of['best','bestPct','runs','dDay','dPct','dStreak'])if(Number.isFinite(d[k]))save[k]=Math.floor(d[k]);if(d.v!==2)save.best=0;save.sound=d.sound!==false;save.seen=!!d.seen;save.done=[...new Set(Array.isArray(d.done)?d.done:[])].filter(n=>MAPS.some(m=>m.n===n))}
 const store=()=>P.save(JSON.stringify(save));
 const today=()=>{const d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)};
 
@@ -37,8 +37,8 @@ const SFX={click:()=>tone(620,.08,.2),look:()=>{tone(523,.12,.15);tone(784,.2,.1
 /* ---------- state ---------- */
 let scr='title',cur=null,run=null,stT=0,T=0,phase='',line=[],drawing=false,res=null,hits=[],press=null,ptrId=null,busy=false,parts=[],shake=0,note='',noteT=0,overs=0,lastTick=0,newBest=false;
 function setPhase(p){phase=p;stT=0}
-function shuffled(rand,avoid){const a=MAPS.map((m,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}/* first 5 rounds: famous countries; the rest in any order, no repeats until all are used */
-  const five=a.filter(i=>i<FAMOUS&&i!==avoid).slice(0,5);return[...five,...a.filter(i=>!five.includes(i))]}
+function shuffled(rand,avoid){const a=MAPS.map((m,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(rand()*(i+1));[a[i],a[j]]=[a[j],a[i]]}/* first 5 rounds: famous countries not done yet; then the others not done yet; finished ones only when nothing new is left */
+  const fresh=i=>!save.done.includes(MAPS[i].n),five=a.filter(i=>i<FAMOUS&&i!==avoid&&fresh(i)).slice(0,5);return[...five,...a.filter(i=>!five.includes(i)&&fresh(i)),...a.filter(i=>!five.includes(i)&&!fresh(i))]}
 const dailyOrder=(()=>{const r=C.rng(77),a=MAPS.map((m,i)=>i);for(let i=a.length-1;i>0;i--){const j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a})();
 function newRun(){run={n:0,ok:0,sum:0,won:false,score:0,hearts:3,streak:0,peeks:1,bag:[],last:-1,continued:false,daily:false};newBest=false;scr='play';round()}
 function newDaily(){run={n:0,score:0,hearts:1,streak:0,peeks:0,daily:true};scr='play';round()}
@@ -55,6 +55,7 @@ function finish(){drawing=false;penSound(0);const a=cur.truth[0],b=cur.truth[cur
   res={pct,ok,shown:0,done:false,t120:C.resample(cur.truth,160),pts:0,mult:1};
   if(run.daily){const t=today();if(save.dDay!==t){save.dStreak=save.dDay===t-1?save.dStreak+1:1;save.dDay=t;save.dPct=pct}}
   else{if(pct>=80)run.streak++;else run.streak=0;res.mult=1+Math.min(4,Math.floor(run.streak/2))*.5;run.sum+=pct;res.pts=ok?Math.round(pct*res.mult):0;run.score+=res.pts;if(ok)run.ok++;else run.hearts--}
+  if(ok&&!run.daily&&!save.done.includes(cur.c.n))save.done.push(cur.c.n);
   save.bestPct=Math.max(save.bestPct,pct);save.seen=true;
   if(!run.daily&&run.score>save.best){save.best=run.score;newBest=run.n>0||save.runs>0}
   store();setPhase('reveal')}
@@ -109,10 +110,11 @@ function title(){const m=W/2,i=Math.floor(T/3)%MAPS.length,c=MAPS[i],t=T%3,wide=
   const x=wide?W*.72:m,y0=wide?H*.5-120*u:H*.58;text('DRAW THE',x,wide?y0-8*u:H*.075,24,PALE);text('BORDER',x,wide?y0+28*u:H*.075+36*u,46,GOLD);
   const y=wide?y0+70*u:y0,bw=230*u;btn(x-bw/2,y,bw,54*u,'PLAY',()=>{SFX.click();newRun()},{bg:'#1fa35c',size:26});const dn=save.dDay===today();
   btn(x-bw/2,y+66*u,bw,44*u,dn?'TODAY: '+save.dPct+'%  DONE':'DAILY COUNTRY',()=>{if(dn)return;SFX.click();newDaily()},{off:dn,bg:dn?'rgba(255,255,255,.1)':BTN,size:17});
-  const line2=[save.best?'BEST '+save.best:'',save.dStreak>1&&save.dDay>=today()-1?save.dStreak+' DAY STREAK':''].filter(Boolean).join('   ');if(line2)text(line2,x,y+130*u,15,GOLD);
+  const line2=[save.best?'BEST '+save.best:'',save.dStreak>1&&save.dDay>=today()-1?save.dStreak+' DAY STREAK':'',save.done.length?save.done.length+' OF '+MAPS.length+' COUNTRIES':''].filter(Boolean).join('   ');if(line2)text(line2,x,y+130*u,15,GOLD,'center',wide?W*.5:W-20*u);
   btn(x-55*u,y+148*u,110*u,30*u,save.sound?'SOUND ON':'SOUND OFF',()=>{save.sound=!save.sound;applyAudio();store();SFX.click()},{size:13,bg:'rgba(255,255,255,.1)',col:PALE})}
-function overScreen(){const m=W/2,y=H/2-150*u;text(run.won?'YOU FINISHED!':'GAME OVER',m,y,run.won?30:24,run.won?GREEN:PALE);text(run.score,m,y+58*u,68*clamp(stT*3,.2,1),GOLD);text(newBest?'NEW BEST!':'BEST '+save.best,m,y+108*u,18,newBest&&T%.6<.4?GREEN:WHITE);text(run.won?'AVERAGE '+Math.round(run.sum/C.ROUNDS)+'%   HEART BONUS +'+run.hearts*100:run.ok+' OF '+C.ROUNDS+' COUNTRIES DONE',m,y+134*u,14,PALE,'center',W-20*u);
-  const bw=230*u;let yy=y+164*u;if(P.hasAds&&!run.continued&&!run.won){btn(m-bw/2,yy,bw,42*u,'WATCH AD: 1 MORE HEART',carryOn,{size:15});yy+=54*u}btn(m-bw/2,yy,bw,54*u,'PLAY AGAIN',()=>{SFX.click();again()},{bg:'#1fa35c',size:24});btn(m-55*u,yy+68*u,110*u,32*u,'HOME',()=>{SFX.click();scr='title'},{size:14,bg:'rgba(255,255,255,.12)'})}
+function overScreen(){const m=W/2,y=H/2-160*u;text(run.won?'YOU FINISHED!':'GAME OVER',m,y,run.won?30:24,run.won?GREEN:PALE);text(run.score,m,y+58*u,68*clamp(stT*3,.2,1),GOLD);text(newBest?'NEW BEST!':'BEST '+save.best,m,y+108*u,18,newBest&&T%.6<.4?GREEN:WHITE);text(run.won?'AVERAGE '+Math.round(run.sum/C.ROUNDS)+'%   HEART BONUS +'+run.hearts*100:run.ok+' RIGHT IN THIS GAME',m,y+134*u,14,PALE,'center',W-20*u);
+  const bw=230*u;let yy=y+164*u;if(P.hasAds&&!run.continued&&!run.won){btn(m-bw/2,yy,bw,42*u,'WATCH AD: 1 MORE HEART',carryOn,{size:15});yy+=54*u}const n=save.done.length,left=MAPS.length-n;text(left?n+' OF '+MAPS.length+' COUNTRIES DONE':'YOU HAVE DRAWN ALL '+MAPS.length+' COUNTRIES!',m,yy+6*u,14,GOLD,'center',W-20*u);yy+=22*u;
+  btn(m-bw/2,yy,bw,54*u,run.won&&left?left<C.ROUNDS?left===1?'LAST NEW COUNTRY':'LAST '+left+' COUNTRIES':'NEXT 10 COUNTRIES':'PLAY AGAIN',()=>{SFX.click();again()},{bg:'#1fa35c',size:21});btn(m-55*u,yy+68*u,110*u,32*u,'HOME',()=>{SFX.click();scr='title'},{size:14,bg:'rgba(255,255,255,.12)'})}
 let ready=false;
 function draw(){g.setTransform(D,0,0,D,0,0);hits=[];if(shake>0)g.translate(Math.sin(T*70)*7*u*shake,0);sea();if(!ready)return;
   if(scr==='title')title();else{fit();if(scr==='play')play();else overScreen()}
@@ -152,5 +154,5 @@ new ResizeObserver(()=>{resize();if(!paused)draw()}).observe(cv);
 (async function(){resize();P.onPause(pause);P.onResume(resume);platformAudio=P.audioOn();P.onAudio(v=>{platformAudio=v;applyAudio()});draw();P.firstFrame();raf=requestAnimationFrame(frame);
   const f=document.fonts?document.fonts.load('700 20px DrawUbuntu').catch(()=>{}):0;readSave(await P.load());await f;ready=true;if(!save.seen)newRun();if(!paused)draw();P.ready()})(); // new players start drawing straight away
 if(/[?&]debug/.test(location.search)&&(P.name==='web'||window.FAKE))window.DB={save,update,draw,get s(){return{scr,phase,W,H,n:run&&run.n,hearts:run&&run.hearts,score:run&&run.score,country:cur&&cur.c.n,target:cur&&cur.lv.target,pct:res&&res.pct,done:res&&res.done,streak:run&&run.streak,won:run&&run.won,look:cur&&cur.lv.peek,line:line.length,daily:run&&run.daily}},
-  truth(n=40){return C.resample(cur.truth,n).map(q=>[map.x+q[0]*map.s,map.y+q[1]*map.s])},hits:()=>hits,show(x){scr=x}};
+  bag:()=>shuffled(Math.random,-1).map(i=>MAPS[i].n),famous:()=>MAPS.slice(0,FAMOUS).map(m=>m.n),all:()=>MAPS.map(m=>m.n),truth(n=40){return C.resample(cur.truth,n).map(q=>[map.x+q[0]*map.s,map.y+q[1]*map.s])},hits:()=>hits,show(x){scr=x}};
 })();
